@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="128" height="128" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bgGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#833AB4;stop-opacity:1" />
+      <stop offset="50%" style="stop-color:#C13584;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#E1306C;stop-opacity:1" />
+    </linearGradient>
+  </defs>
+
+  <!-- Background rounded rectangle -->
+  <rect width="128" height="128" rx="25.6" fill="url(#bgGradient)"/>
+
+  <!-- Chat bubble -->
+  <rect x="32" y="25.6" width="64" height="44.8" rx="10.24" fill="white"/>
+
+  <!-- Bubble tail -->
+  <path d="M 44.8,70.4 L 41.6,83.2 L 54.4,70.4 Z" fill="white"/>
+
+  <!-- Dots inside bubble -->
+  <circle cx="48" cy="48" r="3.84" fill="#833AB4"/>
+  <circle cx="64" cy="48" r="3.84" fill="#833AB4"/>
+  <circle cx="80" cy="48" r="3.84" fill="#833AB4"/>
+
+  <!-- Live indicator glow -->
+  <circle cx="89.6" cy="96" r="23.04" fill="rgba(255, 68, 68, 0.3)"/>
+
+  <!-- Live indicator dot -->
+  <circle cx="89.6" cy="96" r="19.2" fill="#FF4444" stroke="white" stroke-width="2.56"/>
+</svg>

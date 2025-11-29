@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Icon Generator - Instagram Live Comment Capture</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      padding: 20px;
+      background: #f5f5f5;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+    }
+    h1 {
+      color: #262626;
+    }
+    .canvas-container {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .canvas-wrapper {
+      text-align: center;
+      background: white;
+      padding: 20px;
+      border-radius: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    canvas {
+      border: 1px solid #dbdbdb;
+      border-radius: 8px;
+      display: block;
+      margin-bottom: 10px;
+    }
+    button {
+      background: #0095f6;
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 6px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    button:hover {
+      background: #0081d5;
+    }
+    .info {
+      background: white;
+      padding: 20px;
+      border-radius: 12px;
+      max-width: 600px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+  </style>
+</head>
+<body>
+  <h1>📸 Instagram Live Comment Capture - Icon Generator</h1>
+
+  <div class="info">
+    <p><strong>Instructions:</strong> Click the download buttons below to save each icon size. The extension needs all three sizes.</p>
+  </div>
+
+  <div class="canvas-container">
+    <div class="canvas-wrapper">
+      <canvas id="icon16" width="16" height="16"></canvas>
+      <button onclick="downloadIcon('icon16', 'icon16.png')">Download 16x16</button>
+    </div>
+
+    <div class="canvas-wrapper">
+      <canvas id="icon48" width="48" height="48"></canvas>
+      <button onclick="downloadIcon('icon48', 'icon48.png')">Download 48x48</button>
+    </div>
+
+    <div class="canvas-wrapper">
+      <canvas id="icon128" width="128" height="128"></canvas>
+      <button onclick="downloadIcon('icon128', 'icon128.png')">Download 128x128</button>
+    </div>
+  </div>
+
+  <script>
+    function drawIcon(canvasId, size) {
+      const canvas = document.getElementById(canvasId);
+      const ctx = canvas.getContext('2d');
+
+      // Instagram-inspired gradient background
+      const gradient = ctx.createLinearGradient(0, 0, size, size);
+      gradient.addColorStop(0, '#833AB4');    // Purple
+      gradient.addColorStop(0.5, '#C13584');  // Pink
+      gradient.addColorStop(1, '#E1306C');    // Red/Pink
+
+      // Draw rounded rectangle background
+      const radius = size * 0.2;
+      ctx.fillStyle = gradient;
+      roundRect(ctx, 0, 0, size, size, radius);
+      ctx.fill();
+
+      // Draw chat bubble (comment icon)
+      const bubbleSize = size * 0.5;
+      const bubbleX = size * 0.25;
+      const bubbleY = size * 0.2;
+
+      ctx.fillStyle = 'white';
+      ctx.beginPath();
+      // Main bubble body
+      roundRect(ctx, bubbleX, bubbleY, bubbleSize, bubbleSize * 0.7, size * 0.08);
+      ctx.fill();
+
+      // Bubble tail
+      ctx.beginPath();
+      ctx.moveTo(bubbleX + bubbleSize * 0.2, bubbleY + bubbleSize * 0.7);
+      ctx.lineTo(bubbleX + bubbleSize * 0.15, bubbleY + bubbleSize * 0.9);
+      ctx.lineTo(bubbleX + bubbleSize * 0.35, bubbleY + bubbleSize * 0.7);
+      ctx.fill();
+
+      // Draw dots inside bubble (representing text)
+      const dotRadius = size * 0.03;
+      const dotY = bubbleY + bubbleSize * 0.35;
+
+      ctx.fillStyle = '#833AB4';
+      ctx.beginPath();
+      ctx.arc(bubbleX + bubbleSize * 0.25, dotY, dotRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(bubbleX + bubbleSize * 0.5, dotY, dotRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(bubbleX + bubbleSize * 0.75, dotY, dotRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Draw live indicator (red dot)
+      const liveDotSize = size * 0.15;
+      const liveDotX = size * 0.7;
+      const liveDotY = size * 0.75;
+
+      // Outer glow
+      ctx.fillStyle = 'rgba(255, 68, 68, 0.3)';
+      ctx.beginPath();
+      ctx.arc(liveDotX, liveDotY, liveDotSize * 1.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Inner dot
+      ctx.fillStyle = '#FF4444';
+      ctx.beginPath();
+      ctx.arc(liveDotX, liveDotY, liveDotSize, 0, Math.PI * 2);
+      ctx.fill();
+
+      // White border around live dot
+      ctx.strokeStyle = 'white';
+      ctx.lineWidth = size * 0.02;
+      ctx.beginPath();
+      ctx.arc(liveDotX, liveDotY, liveDotSize, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    function roundRect(ctx, x, y, width, height, radius) {
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.lineTo(x + width - radius, y);
+      ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+      ctx.lineTo(x + width, y + height - radius);
+      ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+      ctx.lineTo(x + radius, y + height);
+      ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+      ctx.lineTo(x, y + radius);
+      ctx.quadraticCurveTo(x, y, x + radius, y);
+      ctx.closePath();
+    }
+
+    function downloadIcon(canvasId, filename) {
+      const canvas = document.getElementById(canvasId);
+      canvas.toBlob((blob) => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.click();
+        URL.revokeObjectURL(url);
+      });
+    }
+
+    // Draw all icons on page load
+    window.onload = () => {
+      drawIcon('icon16', 16);
+      drawIcon('icon48', 48);
+      drawIcon('icon128', 128);
+    };
+  </script>
+</body>
+</html>
