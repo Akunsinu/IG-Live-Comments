@@ -1,23 +1,71 @@
 // Popup script for Instagram Live Comment Capture
 
 document.addEventListener('DOMContentLoaded', () => {
-  const startBtn = document.getElementById('startBtn');
-  const stopBtn = document.getElementById('stopBtn');
-  const exportBtn = document.getElementById('exportBtn');
-  const exportHtmlBtn = document.getElementById('exportHtmlBtn');
-  const exportCsvBtn = document.getElementById('exportCsvBtn');
-  const clearBtn = document.getElementById('clearBtn');
-  const statusEl = document.getElementById('status');
-  const commentCountEl = document.getElementById('commentCount');
-  const commentsPreviewEl = document.getElementById('commentsPreview');
+  const PASSWORD = 'MM777*#';
 
-  // Track state to prevent unnecessary re-renders
-  let lastCommentCount = 0;
-  let lastIsCapturing = false;
-  let updateTimeout = null;
+  // Password screen elements
+  const passwordScreen = document.getElementById('passwordScreen');
+  const mainContent = document.getElementById('mainContent');
+  const passwordInput = document.getElementById('passwordInput');
+  const unlockBtn = document.getElementById('unlockBtn');
+  const passwordError = document.getElementById('passwordError');
 
-  // Load current state
-  loadState();
+  // Check if already authenticated in this session
+  chrome.storage.session.get(['isAuthenticated'], (result) => {
+    if (result.isAuthenticated) {
+      showMainContent();
+    }
+  });
+
+  // Password authentication
+  unlockBtn.addEventListener('click', checkPassword);
+  passwordInput.addEventListener('keypress', (e) => {
+    if (e.key === 'Enter') {
+      checkPassword();
+    }
+  });
+
+  function checkPassword() {
+    if (passwordInput.value === PASSWORD) {
+      // Store authentication in session storage (clears when browser closes)
+      chrome.storage.session.set({ isAuthenticated: true }, () => {
+        showMainContent();
+      });
+    } else {
+      passwordError.style.display = 'block';
+      passwordInput.value = '';
+      passwordInput.focus();
+    }
+  }
+
+  function showMainContent() {
+    passwordScreen.style.display = 'none';
+    mainContent.style.display = 'block';
+    initializeExtension();
+  }
+
+  function initializeExtension() {
+    const startBtn = document.getElementById('startBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const exportBtn = document.getElementById('exportBtn');
+    const exportHtmlBtn = document.getElementById('exportHtmlBtn');
+    const exportCsvBtn = document.getElementById('exportCsvBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const statusEl = document.getElementById('status');
+    const commentCountEl = document.getElementById('commentCount');
+    const commentsPreviewEl = document.getElementById('commentsPreview');
+
+    // Cached profile photos (username -> base64)
+    let cachedPhotos = {};
+
+    // Track state to prevent unnecessary re-renders
+    let lastCommentCount = 0;
+    let lastIsCapturing = false;
+    let updateTimeout = null;
+    let refreshIntervalId = null;
+
+    // Load current state
+    loadState();
 
   // Event listeners
   startBtn.addEventListener('click', startCapture);
@@ -33,14 +81,24 @@ document.addEventListener('DOMContentLoaded', () => {
       const comments = result.capturedComments || [];
       const interval = getRefreshInterval(comments.length);
 
-      setInterval(loadState, interval);
+      if (refreshIntervalId) clearInterval(refreshIntervalId);
+      refreshIntervalId = setInterval(() => {
+        loadState();
+        // Re-evaluate interval when comment count changes significantly
+        chrome.storage.local.get(['capturedComments'], (r) => {
+          const newInterval = getRefreshInterval((r.capturedComments || []).length);
+          if (newInterval !== interval) {
+            startRefreshing(); // Restart with new interval
+          }
+        });
+      }, interval);
     });
   }
 
   function getRefreshInterval(commentCount) {
-    if (commentCount < 100) return 1000;   // 1 second for small datasets
-    if (commentCount < 500) return 2000;   // 2 seconds for medium
-    return 3000;                           // 3 seconds for large (1300+)
+    if (commentCount < 100) return 1000;
+    if (commentCount < 500) return 2000;
+    return 3000;
   }
 
   startRefreshing();
@@ -59,9 +117,10 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       // Single source of truth: chrome.storage.local
-      chrome.storage.local.get(['isCapturing', 'capturedComments'], (result) => {
+      chrome.storage.local.get(['isCapturing', 'capturedComments', 'profilePhotos'], (result) => {
         const comments = result.capturedComments || [];
         const isCapturing = result.isCapturing || false;
+        cachedPhotos = result.profilePhotos || {};
 
         // Debounce: wait 100ms before updating UI to prevent flashing
         updateTimeout = setTimeout(() => {
@@ -102,16 +161,19 @@ document.addEventListener('DOMContentLoaded', () => {
     // Show last 20 comments
     const recentComments = comments.slice(-20).reverse();
     
-    commentsPreviewEl.innerHTML = recentComments.map(comment => `
+    commentsPreviewEl.innerHTML = recentComments.map(comment => {
+      const photo = comment.profilePhoto || cachedPhotos[comment.username] || '';
+      return `
       <div class="comment">
-        ${comment.profilePhoto ? `<img src="${escapeHtml(comment.profilePhoto)}" class="comment-avatar" alt="${escapeHtml(comment.username)}">` : '<div class="comment-avatar"></div>'}
+        ${photo ? `<img src="${escapeHtml(photo)}" class="comment-avatar" alt="${escapeHtml(comment.username)}">` : '<div class="comment-avatar"></div>'}
         <div class="comment-content">
           <div class="comment-username">@${escapeHtml(comment.username)}</div>
           <div class="comment-text">${escapeHtml(comment.text)}</div>
           <div class="comment-time">${comment.captured}</div>
         </div>
       </div>
-    `).join('');
+    `;
+    }).join('');
   }
   
   function updateStatus(isCapturing) {
@@ -157,9 +219,17 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
   
+  // Merge profile photos into comments for export
+  function mergePhotos(comments, photos) {
+    return comments.map(c => ({
+      ...c,
+      profilePhoto: c.profilePhoto || photos[c.username] || ''
+    }));
+  }
+
   async function exportAllAsImages() {
-    chrome.storage.local.get(['capturedComments'], async (result) => {
-      const comments = result.capturedComments || [];
+    chrome.storage.local.get(['capturedComments', 'profilePhotos'], async (result) => {
+      const comments = mergePhotos(result.capturedComments || [], result.profilePhotos || {});
       
       if (comments.length === 0) {
         alert('No comments to export');
@@ -292,8 +362,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function exportHtml() {
-    chrome.storage.local.get(['capturedComments'], (result) => {
-      const comments = result.capturedComments || [];
+    chrome.storage.local.get(['capturedComments', 'profilePhotos'], (result) => {
+      const comments = mergePhotos(result.capturedComments || [], result.profilePhotos || {});
 
       if (comments.length === 0) {
         alert('No comments to export');
@@ -316,7 +386,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function exportCsv() {
     chrome.storage.local.get(['capturedComments'], (result) => {
-      const comments = result.capturedComments || [];
+      const comments = result.capturedComments || [];  // CSV doesn't need photos
 
       if (comments.length === 0) {
         alert('No comments to export');
@@ -1210,11 +1280,12 @@ document.addEventListener('DOMContentLoaded', () => {
   
   function clearComments() {
     if (confirm('Are you sure you want to clear all captured comments?')) {
-      chrome.storage.local.set({ capturedComments: [] }, () => {
+      chrome.storage.local.set({ capturedComments: [], profilePhotos: {} }, () => {
+        cachedPhotos = {};
         chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+          if (!tabs[0]) { loadState(); return; }
           chrome.tabs.sendMessage(tabs[0].id, { action: 'clearComments' }, () => {
             if (chrome.runtime.lastError) {
-              // Content script not loaded, but storage is already cleared
               console.log('Storage cleared');
             }
             loadState();
@@ -1225,12 +1296,15 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   
   function showNotOnInstagram() {
-    commentsPreviewEl.innerHTML = '<div class="empty-state">Please navigate to Instagram to use this extension</div>';
+    if (commentsPreviewEl) {
+      commentsPreviewEl.innerHTML = '<div class="empty-state">Please navigate to Instagram to use this extension</div>';
+    }
   }
-  
+
   function escapeHtml(text) {
     const div = document.createElement('div');
     div.textContent = text;
     return div.innerHTML;
   }
+  } // End of initializeExtension function
 });

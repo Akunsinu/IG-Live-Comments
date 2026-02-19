@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Instagram Live Comment Capture",
-  "version": "2.0",
+  "version": "2.1",
   "description": "Capture comments from Instagram Live streams and export as HTML, CSV, or images",
   "permissions": [
     "storage",

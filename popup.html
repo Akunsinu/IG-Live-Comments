@@ -148,7 +148,60 @@
       color: #8e8e8e;
       padding: 20px;
     }
-    
+
+    /* Password Screen */
+    .password-screen {
+      text-align: center;
+      padding: 30px 20px;
+    }
+
+    .password-screen h2 {
+      margin-bottom: 20px;
+    }
+
+    .password-input {
+      width: 100%;
+      padding: 12px;
+      border: 1px solid #dbdbdb;
+      border-radius: 6px;
+      font-size: 14px;
+      margin-bottom: 15px;
+      text-align: center;
+      letter-spacing: 2px;
+    }
+
+    .password-input:focus {
+      outline: none;
+      border-color: #0095f6;
+    }
+
+    .password-error {
+      color: #ed4956;
+      font-size: 12px;
+      margin-bottom: 10px;
+      display: none;
+    }
+
+    .unlock-btn {
+      width: 100%;
+      padding: 12px;
+      background: #0095f6;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .unlock-btn:hover {
+      background: #0081d5;
+    }
+
+    .main-content {
+      display: none;
+    }
+
     .instructions {
       background: #fff3cd;
       border: 1px solid #ffc107;
@@ -161,9 +214,20 @@
   </style>
 </head>
 <body>
-  <h2>📸 IG Live Comment Capture</h2>
-  
-  <div class="instructions">
+  <!-- Password Screen -->
+  <div class="password-screen" id="passwordScreen">
+    <h2>🔒 IG Live Comment Capture <span style="font-size: 12px; font-weight: normal; color: #8e8e8e;">V2.1 stable</span></h2>
+    <p style="color: #8e8e8e; margin-bottom: 20px;">Enter password to unlock</p>
+    <input type="password" class="password-input" id="passwordInput" placeholder="Password">
+    <div class="password-error" id="passwordError">Incorrect password. Try again.</div>
+    <button class="unlock-btn" id="unlockBtn">Unlock</button>
+  </div>
+
+  <!-- Main Content (hidden until authenticated) -->
+  <div class="main-content" id="mainContent">
+    <h2>📸 IG Live Comment Capture <span style="font-size: 12px; font-weight: normal; color: #8e8e8e;">V2.1 stable</span></h2>
+
+    <div class="instructions">
     <strong>Instructions:</strong> Open an Instagram Live stream, <strong>refresh the page</strong>, then click "Start Capturing" to begin recording comments.
   </div>
   
@@ -194,11 +258,12 @@
     <button id="clearBtn">🗑️ Clear All</button>
   </div>
   
-  <h3 style="font-size: 14px; margin: 15px 0 10px 0;">Recent Comments:</h3>
-  <div class="comments-preview" id="commentsPreview">
-    <div class="empty-state">No comments captured yet</div>
+    <h3 style="font-size: 14px; margin: 15px 0 10px 0;">Recent Comments:</h3>
+    <div class="comments-preview" id="commentsPreview">
+      <div class="empty-state">No comments captured yet</div>
+    </div>
   </div>
-  
+
   <script src="popup.js"></script>
 </body>
 </html>

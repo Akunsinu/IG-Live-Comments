@@ -1,14 +1,17 @@
 // Instagram Live Comment Capture - Content Script
 
 let comments = [];
+let profilePhotos = {}; // username -> base64, stored separately to save space
 let isCapturing = false;
 let observer = null;
 let saveTimeout = null;
+let photoSaveTimeout = null;
 
 // Storage write debouncing - save at most once per second
 const SAVE_DELAY = 1000;
 
-// Cache for profile photos (to avoid converting same photo multiple times)
+// Cache for profile photos (bounded to avoid memory leaks)
+const MAX_PHOTO_CACHE = 200;
 let photoCache = new Map();
 
 // Convert image URL to base64 data URL
@@ -21,6 +24,12 @@ async function imageUrlToBase64(url) {
 
     const response = await fetch(url);
     const blob = await response.blob();
+
+    // Skip images larger than 100KB to prevent storage bloat
+    if (blob.size > 100000) {
+      return '';
+    }
+
     const base64 = await new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onloadend = () => resolve(reader.result);
@@ -28,19 +37,43 @@ async function imageUrlToBase64(url) {
       reader.readAsDataURL(blob);
     });
 
+    // Evict oldest entry if cache is full
+    if (photoCache.size >= MAX_PHOTO_CACHE) {
+      const firstKey = photoCache.keys().next().value;
+      photoCache.delete(firstKey);
+    }
+
     // Cache the result
     photoCache.set(url, base64);
     return base64;
   } catch (error) {
     console.error('Error converting image to base64:', error);
-    return ''; // Return empty string if conversion fails
+    return '';
   }
 }
 
-// Load saved comments from storage
-chrome.storage.local.get(['capturedComments', 'isCapturing'], (result) => {
+// Load saved comments and photos from storage, migrate old format if needed
+chrome.storage.local.get(['capturedComments', 'profilePhotos', 'isCapturing'], (result) => {
   comments = result.capturedComments || [];
+  profilePhotos = result.profilePhotos || {};
   isCapturing = result.isCapturing || false;
+
+  // Migrate old format: extract inline profilePhoto into separate map
+  let migrated = false;
+  for (let i = 0; i < comments.length; i++) {
+    if (comments[i].profilePhoto) {
+      if (!profilePhotos[comments[i].username]) {
+        profilePhotos[comments[i].username] = comments[i].profilePhoto;
+      }
+      delete comments[i].profilePhoto;
+      migrated = true;
+    }
+  }
+  if (migrated) {
+    chrome.storage.local.set({ capturedComments: comments, profilePhotos: profilePhotos });
+    console.log('Migrated profile photos to separate storage');
+  }
+
   if (isCapturing) {
     startCapturing();
   }
@@ -58,7 +91,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     sendResponse({ comments: comments });
   } else if (request.action === 'clearComments') {
     comments = [];
-    saveComments();
+    profilePhotos = {};
+    photoCache.clear();
+    chrome.storage.local.set({ capturedComments: [], profilePhotos: {} });
     sendResponse({ success: true });
   }
   return true;
@@ -152,16 +187,7 @@ async function extractComment(element) {
       return; // Not a comment element
     }
 
-    // Get profile photo and convert to base64 (with caching for performance)
-    let profilePhoto = '';
-    const imgElement = commentElement.querySelector('img[alt*="profile picture"]');
-    if (imgElement && imgElement.src) {
-      // Convert to base64 in content script context (where we have access)
-      // This is cached so same user's photo is only converted once
-      profilePhoto = await imageUrlToBase64(imgElement.src);
-    }
-    
-    // Get username - it's in a span with class _ap3a but NOT _aadf
+    // Get username first - it's in a span with class _ap3a but NOT _aadf
     let username = '';
     const allSpans = commentElement.querySelectorAll('span._ap3a');
     for (const span of allSpans) {
@@ -170,28 +196,37 @@ async function extractComment(element) {
         break;
       }
     }
-    
+
     // Get comment text - it's in a span with both _ap3a and _aadf classes
     let text = '';
     const textSpan = commentElement.querySelector('span._ap3a._aadf');
     if (textSpan) {
       text = textSpan.innerText.trim();
     }
-    
+
     // Filter out empty or duplicate comments
     if (text && text.length > 0 && username && !isDuplicate(username, text)) {
+      // Get profile photo only if we don't already have one for this user
+      if (!profilePhotos[username]) {
+        const imgElement = commentElement.querySelector('img[alt*="profile picture"]');
+        if (imgElement && imgElement.src) {
+          const photo = await imageUrlToBase64(imgElement.src);
+          if (photo) {
+            profilePhotos[username] = photo;
+            saveProfilePhotos();
+          }
+        }
+      }
+
       const comment = {
         username: username,
         text: text,
-        profilePhoto: profilePhoto,
         timestamp: new Date().toISOString(),
         captured: new Date().toLocaleString()
       };
-      
+
       comments.push(comment);
       saveComments();
-      
-      console.log('Captured:', comment);
     }
   } catch (error) {
     console.error('Error extracting comment:', error);
@@ -216,12 +251,23 @@ function saveComments() {
 
         // Handle quota exceeded
         if (chrome.runtime.lastError.message.includes('QUOTA')) {
-          alert('Storage quota exceeded! Please export and clear comments.');
+          console.error('Storage quota exceeded! Please export and clear comments.');
           stopCapturing();
         }
       } else {
-        // Check storage quota after successful save
         checkStorageQuota();
+      }
+    });
+  }, SAVE_DELAY);
+}
+
+function saveProfilePhotos() {
+  // Debounce photo saves separately
+  clearTimeout(photoSaveTimeout);
+  photoSaveTimeout = setTimeout(() => {
+    chrome.storage.local.set({ profilePhotos: profilePhotos }, () => {
+      if (chrome.runtime.lastError) {
+        console.error('Photo storage error:', chrome.runtime.lastError);
       }
     });
   }, SAVE_DELAY);
@@ -229,16 +275,12 @@ function saveComments() {
 
 // Monitor storage quota and warn user
 function checkStorageQuota() {
-  chrome.storage.local.getBytesInUse('capturedComments', (bytes) => {
+  chrome.storage.local.getBytesInUse(null, (bytes) => {
     const quota = 10485760; // 10 MB
     const usagePercent = (bytes / quota) * 100;
 
     if (usagePercent > 90) {
       console.warn(`Storage ${usagePercent.toFixed(1)}% full (${bytes.toLocaleString()} bytes)`);
-
-      if (usagePercent > 95) {
-        alert(`Storage almost full (${usagePercent.toFixed(0)}%)! Please export and clear comments soon.`);
-      }
     }
   });
 }
