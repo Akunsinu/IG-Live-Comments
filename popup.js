@@ -230,137 +230,126 @@ document.addEventListener('DOMContentLoaded', () => {
   async function exportAllAsImages() {
     chrome.storage.local.get(['capturedComments', 'profilePhotos'], async (result) => {
       const comments = mergePhotos(result.capturedComments || [], result.profilePhotos || {});
-      
+
       if (comments.length === 0) {
         alert('No comments to export');
         return;
       }
-      
-      alert(`Exporting ${comments.length} comments as images. This may take a moment...`);
-      
-      // Get stream date from first comment
+
+      exportBtn.disabled = true;
+      exportBtn.textContent = '⏳ Exporting...';
+
       const streamDate = comments[0] ? new Date(comments[0].timestamp).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10);
-      
+      const zip = new JSZip();
+      const folder = zip.folder(`ig-live-comments-${streamDate}`);
+
       for (let i = 0; i < comments.length; i++) {
-        await exportCommentAsImage(comments[i], streamDate, i + 1);
-        // Small delay to prevent browser from freezing
-        await new Promise(resolve => setTimeout(resolve, 100));
+        const blob = await renderCommentToBlob(comments[i]);
+        const sanitizedUsername = comments[i].username.replace(/[^a-z0-9]/gi, '_').toLowerCase();
+        folder.file(`${sanitizedUsername}-${streamDate}-${i + 1}.jpg`, blob);
+        exportBtn.textContent = `⏳ ${i + 1}/${comments.length}`;
       }
-      
-      alert('Export complete!');
+
+      const zipBlob = await zip.generateAsync({ type: 'blob' });
+      const url = URL.createObjectURL(zipBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ig-live-comments-${streamDate}.zip`;
+      a.click();
+      URL.revokeObjectURL(url);
+
+      exportBtn.disabled = false;
+      exportBtn.textContent = '📸 Export All Images';
     });
   }
   
-  async function exportCommentAsImage(comment, streamDate, index) {
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d');
+  function renderCommentToBlob(comment) {
+    return new Promise((resolve) => {
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
 
-    // Set canvas size
-    canvas.width = 600;
-    const padding = 30;
-    const avatarSize = 50;
-    const lineHeight = 24;
+      canvas.width = 600;
+      const padding = 30;
+      const avatarSize = 50;
+      const lineHeight = 24;
 
-    // Measure text to calculate canvas height
-    ctx.font = '14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    const words = comment.text.split(' ');
-    const maxWidth = canvas.width - padding * 2 - avatarSize - 20;
-    let lines = [];
-    let currentLine = '';
+      ctx.font = '14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      const words = comment.text.split(' ');
+      const maxWidth = canvas.width - padding * 2 - avatarSize - 20;
+      let lines = [];
+      let currentLine = '';
 
-    for (const word of words) {
-      const testLine = currentLine + (currentLine ? ' ' : '') + word;
-      const metrics = ctx.measureText(testLine);
-      if (metrics.width > maxWidth && currentLine !== '') {
-        lines.push(currentLine);
-        currentLine = word;
-      } else {
-        currentLine = testLine;
+      for (const word of words) {
+        const testLine = currentLine + (currentLine ? ' ' : '') + word;
+        const metrics = ctx.measureText(testLine);
+        if (metrics.width > maxWidth && currentLine !== '') {
+          lines.push(currentLine);
+          currentLine = word;
+        } else {
+          currentLine = testLine;
+        }
       }
-    }
-    if (currentLine) {
-      lines.push(currentLine);
-    }
+      if (currentLine) lines.push(currentLine);
 
-    const textHeight = lines.length * lineHeight;
-    canvas.height = Math.max(padding * 2 + avatarSize + 20, padding * 2 + 20 + textHeight + 30);
+      const textHeight = lines.length * lineHeight;
+      canvas.height = Math.max(padding * 2 + avatarSize + 20, padding * 2 + 20 + textHeight + 30);
 
-    // Draw background
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = '#dbdbdb';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(0, 0, canvas.width, canvas.height);
 
-    // Draw subtle border
-    ctx.strokeStyle = '#dbdbdb';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(0, 0, canvas.width, canvas.height);
+      const drawRest = () => {
+        ctx.fillStyle = '#262626';
+        ctx.font = 'bold 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        ctx.fillText(comment.username, padding + avatarSize + 15, padding + 20);
 
-    // Draw avatar (already base64 from content script)
-    if (comment.profilePhoto) {
-      try {
-        const img = await loadImage(comment.profilePhoto);
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(padding + avatarSize / 2, padding + avatarSize / 2, avatarSize / 2, 0, Math.PI * 2);
-        ctx.closePath();
-        ctx.clip();
-        ctx.drawImage(img, padding, padding, avatarSize, avatarSize);
-        ctx.restore();
-      } catch (error) {
-        // Draw placeholder circle if image fails
+        ctx.fillStyle = '#8e8e8e';
+        ctx.font = '12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        ctx.fillText(comment.captured, padding + avatarSize + 15, padding + 38);
+
+        ctx.fillStyle = '#262626';
+        ctx.font = '14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        let yPos = padding + avatarSize + 30;
+        for (const line of lines) {
+          ctx.fillText(line, padding, yPos);
+          yPos += lineHeight;
+        }
+
+        canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.95);
+      };
+
+      if (comment.profilePhoto) {
+        const img = new Image();
+        img.onload = () => {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(padding + avatarSize / 2, padding + avatarSize / 2, avatarSize / 2, 0, Math.PI * 2);
+          ctx.closePath();
+          ctx.clip();
+          ctx.drawImage(img, padding, padding, avatarSize, avatarSize);
+          ctx.restore();
+          drawRest();
+        };
+        img.onerror = () => {
+          ctx.fillStyle = '#dbdbdb';
+          ctx.beginPath();
+          ctx.arc(padding + avatarSize / 2, padding + avatarSize / 2, avatarSize / 2, 0, Math.PI * 2);
+          ctx.fill();
+          drawRest();
+        };
+        img.src = comment.profilePhoto;
+      } else {
         ctx.fillStyle = '#dbdbdb';
         ctx.beginPath();
         ctx.arc(padding + avatarSize / 2, padding + avatarSize / 2, avatarSize / 2, 0, Math.PI * 2);
         ctx.fill();
+        drawRest();
       }
-    } else {
-      // Draw placeholder circle
-      ctx.fillStyle = '#dbdbdb';
-      ctx.beginPath();
-      ctx.arc(padding + avatarSize / 2, padding + avatarSize / 2, avatarSize / 2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    
-    // Draw username
-    ctx.fillStyle = '#262626';
-    ctx.font = 'bold 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.fillText(comment.username, padding + avatarSize + 15, padding + 20);
-    
-    // Draw timestamp
-    ctx.fillStyle = '#8e8e8e';
-    ctx.font = '12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.fillText(comment.captured, padding + avatarSize + 15, padding + 38);
-    
-    // Draw comment text
-    ctx.fillStyle = '#262626';
-    ctx.font = '14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    let yPos = padding + avatarSize + 30;
-    for (const line of lines) {
-      ctx.fillText(line, padding, yPos);
-      yPos += lineHeight;
-    }
-    
-    // Convert canvas to blob and download
-    canvas.toBlob((blob) => {
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      // Sanitize username for filename
-      const sanitizedUsername = comment.username.replace(/[^a-z0-9]/gi, '_').toLowerCase();
-      a.download = `${sanitizedUsername}-${streamDate}-${index}.jpg`;
-      a.click();
-      URL.revokeObjectURL(url);
-    }, 'image/jpeg', 0.95);
-  }
-  
-  function loadImage(src) {
-    return new Promise((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = reject;
-      img.src = src;
     });
   }
-
+  
   function exportHtml() {
     chrome.storage.local.get(['capturedComments', 'profilePhotos'], (result) => {
       const comments = mergePhotos(result.capturedComments || [], result.profilePhotos || {});
@@ -914,6 +903,7 @@ document.addEventListener('DOMContentLoaded', () => {
     </div>
   </div>
 
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script>
     const allComments = ${commentsJson};
     const streamDate = '${streamDate}';
@@ -1153,123 +1143,135 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
     
-    function loadImage(src) {
-      return new Promise((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => resolve(img);
-        img.onerror = reject;
-        img.src = src;
+    function renderCommentToBlob(comment) {
+      return new Promise((resolve) => {
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+
+        canvas.width = 600;
+        const padding = 30;
+        const avatarSize = 50;
+        const lineHeight = 24;
+
+        ctx.font = '14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+        const words = comment.text.split(' ');
+        const maxWidth = canvas.width - padding * 2 - avatarSize - 20;
+        let lines = [];
+        let currentLine = '';
+
+        for (const word of words) {
+          const testLine = currentLine + (currentLine ? ' ' : '') + word;
+          const metrics = ctx.measureText(testLine);
+          if (metrics.width > maxWidth && currentLine !== '') {
+            lines.push(currentLine);
+            currentLine = word;
+          } else {
+            currentLine = testLine;
+          }
+        }
+        if (currentLine) lines.push(currentLine);
+
+        const textHeight = lines.length * lineHeight;
+        canvas.height = Math.max(padding * 2 + avatarSize + 20, padding * 2 + 20 + textHeight + 30);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = '#dbdbdb';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(0, 0, canvas.width, canvas.height);
+
+        const drawRest = () => {
+          ctx.fillStyle = '#262626';
+          ctx.font = 'bold 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+          ctx.fillText(comment.username, padding + avatarSize + 15, padding + 20);
+
+          ctx.fillStyle = '#8e8e8e';
+          ctx.font = '12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+          ctx.fillText(comment.captured, padding + avatarSize + 15, padding + 38);
+
+          ctx.fillStyle = '#262626';
+          ctx.font = '14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+          let yPos = padding + avatarSize + 30;
+          for (const line of lines) {
+            ctx.fillText(line, padding, yPos);
+            yPos += lineHeight;
+          }
+
+          canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.95);
+        };
+
+        if (comment.profilePhoto) {
+          const img = new Image();
+          img.onload = () => {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(padding + avatarSize / 2, padding + avatarSize / 2, avatarSize / 2, 0, Math.PI * 2);
+            ctx.closePath();
+            ctx.clip();
+            ctx.drawImage(img, padding, padding, avatarSize, avatarSize);
+            ctx.restore();
+            drawRest();
+          };
+          img.onerror = () => {
+            ctx.fillStyle = '#dbdbdb';
+            ctx.beginPath();
+            ctx.arc(padding + avatarSize / 2, padding + avatarSize / 2, avatarSize / 2, 0, Math.PI * 2);
+            ctx.fill();
+            drawRest();
+          };
+          img.src = comment.profilePhoto;
+        } else {
+          ctx.fillStyle = '#dbdbdb';
+          ctx.beginPath();
+          ctx.arc(padding + avatarSize / 2, padding + avatarSize / 2, avatarSize / 2, 0, Math.PI * 2);
+          ctx.fill();
+          drawRest();
+        }
       });
     }
-    
-    async function exportSingleCommentAsImage(index) {
-      const comment = allComments[index];
-      await exportCommentAsImage(comment, streamDate, index + 1);
-    }
-    
+
     async function exportAllAsImages() {
       if (filteredComments.length === 0) {
         alert('No comments to export');
         return;
       }
-      
-      alert(\`Exporting \${filteredComments.length} comments as images. This may take a moment...\`);
-      
+
+      const btn = event.target;
+      btn.disabled = true;
+      btn.textContent = '⏳ Exporting...';
+
+      const zip = new JSZip();
+      const folder = zip.folder(\`ig-live-comments-\${streamDate}\`);
+
       for (let i = 0; i < filteredComments.length; i++) {
-        await exportCommentAsImage(filteredComments[i], streamDate, i + 1);
-        await new Promise(resolve => setTimeout(resolve, 100));
+        const blob = await renderCommentToBlob(filteredComments[i]);
+        const sanitizedUsername = filteredComments[i].username.replace(/[^a-z0-9]/gi, '_').toLowerCase();
+        folder.file(\`\${sanitizedUsername}-\${streamDate}-\${i + 1}.jpg\`, blob);
+        btn.textContent = \`⏳ \${i + 1}/\${filteredComments.length}\`;
       }
-      
-      alert('Export complete!');
+
+      const zipBlob = await zip.generateAsync({ type: 'blob' });
+      const url = URL.createObjectURL(zipBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = \`ig-live-comments-\${streamDate}.zip\`;
+      a.click();
+      URL.revokeObjectURL(url);
+
+      btn.disabled = false;
+      btn.textContent = '📸 Export All as Images';
     }
-    
-    async function exportCommentAsImage(comment, streamDate, index) {
-      const canvas = document.createElement('canvas');
-      const ctx = canvas.getContext('2d');
-      
-      canvas.width = 600;
-      const padding = 30;
-      const avatarSize = 50;
-      const lineHeight = 24;
-      
-      ctx.font = '14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-      const words = comment.text.split(' ');
-      const maxWidth = canvas.width - padding * 2 - avatarSize - 20;
-      let lines = [];
-      let currentLine = '';
-      
-      for (const word of words) {
-        const testLine = currentLine + (currentLine ? ' ' : '') + word;
-        const metrics = ctx.measureText(testLine);
-        if (metrics.width > maxWidth && currentLine !== '') {
-          lines.push(currentLine);
-          currentLine = word;
-        } else {
-          currentLine = testLine;
-        }
-      }
-      if (currentLine) {
-        lines.push(currentLine);
-      }
-      
-      const textHeight = lines.length * lineHeight;
-      canvas.height = Math.max(padding * 2 + avatarSize + 20, padding * 2 + 20 + textHeight + 30);
-      
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      
-      ctx.strokeStyle = '#dbdbdb';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(0, 0, canvas.width, canvas.height);
-      
-      if (comment.profilePhoto) {
-        try {
-          const img = await loadImage(comment.profilePhoto);
-          ctx.save();
-          ctx.beginPath();
-          ctx.arc(padding + avatarSize / 2, padding + avatarSize / 2, avatarSize / 2, 0, Math.PI * 2);
-          ctx.closePath();
-          ctx.clip();
-          ctx.drawImage(img, padding, padding, avatarSize, avatarSize);
-          ctx.restore();
-        } catch (error) {
-          ctx.fillStyle = '#dbdbdb';
-          ctx.beginPath();
-          ctx.arc(padding + avatarSize / 2, padding + avatarSize / 2, avatarSize / 2, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else {
-        ctx.fillStyle = '#dbdbdb';
-        ctx.beginPath();
-        ctx.arc(padding + avatarSize / 2, padding + avatarSize / 2, avatarSize / 2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      
-      ctx.fillStyle = '#262626';
-      ctx.font = 'bold 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-      ctx.fillText(comment.username, padding + avatarSize + 15, padding + 20);
-      
-      ctx.fillStyle = '#8e8e8e';
-      ctx.font = '12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-      ctx.fillText(comment.captured, padding + avatarSize + 15, padding + 38);
-      
-      ctx.fillStyle = '#262626';
-      ctx.font = '14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-      let yPos = padding + avatarSize + 30;
-      for (const line of lines) {
-        ctx.fillText(line, padding, yPos);
-        yPos += lineHeight;
-      }
-      
-      canvas.toBlob((blob) => {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        const sanitizedUsername = comment.username.replace(/[^a-z0-9]/gi, '_').toLowerCase();
-        a.download = \`\${sanitizedUsername}-\${streamDate}-\${index}.jpg\`;
-        a.click();
-        URL.revokeObjectURL(url);
-      }, 'image/jpeg', 0.95);
+
+    async function exportSingleCommentAsImage(index) {
+      const comment = allComments[index];
+      const blob = await renderCommentToBlob(comment);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const sanitizedUsername = comment.username.replace(/[^a-z0-9]/gi, '_').toLowerCase();
+      a.download = \`\${sanitizedUsername}-\${streamDate}-\${index + 1}.jpg\`;
+      a.click();
+      URL.revokeObjectURL(url);
     }
     
     init();
